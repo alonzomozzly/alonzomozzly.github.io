@@ -572,6 +572,14 @@ textarea.plain-input{ min-height:120px; resize:vertical; line-height:1.5; }
 .accent-dot{ width:44px; height:44px; border-radius:50%; border:3px solid transparent; margin:0 auto; }
 .accent-choice.active .accent-dot{ border-color:var(--text); }
 .accent-dot.a-orange{ background:#ff9c1a; }
+/* ---------- Новогоднее оформление ---------- */
+.ny-count{ font-size:12.5px; font-weight:700; color:var(--accent-2); margin-top:3px; }
+.ny-snow{ position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:55; }
+.ny-garland{ position:fixed; top:0; left:50%; transform:translateX(-50%); width:100%; max-width:480px; height:26px; display:flex; pointer-events:none; z-index:55; }
+.ny-garland .g{ flex:1; height:12px; border-bottom:2px solid var(--text-tertiary); border-radius:0 0 50% 50%; position:relative; }
+.ny-garland .g i{ position:absolute; left:50%; bottom:-10px; width:7px; height:10px; margin-left:-3.5px; border-radius:50% 50% 60% 60%; background:var(--c); box-shadow:0 0 8px var(--c); animation:nyTwinkle 2.4s ease-in-out infinite; animation-delay:var(--d); }
+@keyframes nyTwinkle{ 0%,100%{ opacity:1; } 50%{ opacity:.35; } }
+@media (prefers-reduced-motion:reduce){ .ny-garland .g i{ animation:none; } }
 .accent-dot.a-red{ background:#f2372a; }
 .accent-dot.a-green{ background:#2ebd4e; }
 .accent-dot.a-blue{ background:#33528f; }
@@ -663,7 +671,7 @@ textarea.plain-input{ min-height:120px; resize:vertical; line-height:1.5; }
    кода, пока на телефоне уже работает новая (отсюда расхождения в цветах
    аналитики, стрике и т.п. — это две разные версии кода, а не проблема данных).
    Метка ниже нужно менять при каждом обновлении файла. */
-const APP_VERSION = '2026-12-04.4';
+const APP_VERSION = '2026-12-04.6';
 /* рекламная карточка над счётчиком калорий; URL — куда ведёт нажатие */
 const AD_BANNER_URL = 'https://origate-bio.ru/?ref=tyler';
 /* раз в визит и раз в 5 минут сверяем версию с самим собой (без кэша); если
@@ -2385,8 +2393,67 @@ function normalizeState(){
   if(S.profile && typeof S.profile!=='object') S.profile = null;
   S.goalShown = !!S.goalShown;
 }
+/* Новогоднее оформление: по умолчанию включается само с 1 декабря по 14 января;
+   переключатель в Оформлении (theme.ny = true/false) решает вручную */
+function nyOn(){
+  if(S.theme && typeof S.theme.ny==='boolean') return S.theme.ny;
+  const d = new Date(), m = d.getMonth();
+  return m===11 || (m===0 && d.getDate()<=14);
+}
+function nyCountText(){
+  const d = new Date();
+  if(d.getMonth()===0) return 'С Новым годом!';
+  const days = Math.ceil((new Date(d.getFullYear()+1, 0, 1) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if(days<=1) return 'Новый год уже сегодня ночью';
+  const w = (days%10===1 && days%100!==11) ? 'день' : ((days%10>=2 && days%10<=4 && (days%100<10 || days%100>=20)) ? 'дня' : 'дней');
+  return 'До Нового года: ' + days + ' ' + w;
+}
+let _snow = null, _garland = null;
+function nyDecor(on){
+  if(!on){
+    if(_snow){ _snow.stop(); _snow = null; }
+    if(_garland){ _garland.remove(); _garland = null; }
+    return;
+  }
+  if(!_garland){
+    const colors = ['#ff4d4d','#ffc247','#3ddc84','#4c9eff'];
+    _garland = document.createElement('div');
+    _garland.className = 'ny-garland';
+    _garland.innerHTML = Array.from({length:12},(_,i)=>`<div class="g"><i style="--c:${colors[i%4]};--d:${(i*0.37).toFixed(2)}s"></i></div>`).join('');
+    document.body.appendChild(_garland);
+  }
+  if(_snow || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+  const c = document.createElement('canvas');
+  c.className = 'ny-snow';
+  document.body.appendChild(c);
+  const ctx = c.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio||1);
+  let W = 0, H = 0, raf = 0, last = 0;
+  const resize = ()=>{ W = window.innerWidth; H = window.innerHeight; c.width = W*dpr; c.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); };
+  resize();
+  window.addEventListener('resize', resize);
+  const flakes = Array.from({length:36},()=>({ x:Math.random()*W, y:Math.random()*H, r:1+Math.random()*2.2, v:.35+Math.random()*.7, s:Math.random()*6.28, a:.35+Math.random()*.5 }));
+  const tick = (t)=>{
+    raf = requestAnimationFrame(tick);
+    if(t-last < 33) return; /* ~30 кадров в секунду — снег лёгкий для батареи */
+    last = t;
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = isDark() ? '#ffffff' : '#aebbd6';
+    flakes.forEach(f=>{
+      f.y += f.v; f.s += .02; f.x += Math.sin(f.s)*.4;
+      if(f.y > H+4){ f.y = -4; f.x = Math.random()*W; }
+      ctx.globalAlpha = f.a; ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+    });
+  };
+  raf = requestAnimationFrame(tick);
+  const vis = ()=>{ if(document.hidden) cancelAnimationFrame(raf); else raf = requestAnimationFrame(tick); };
+  document.addEventListener('visibilitychange', vis);
+  _snow = { stop(){ cancelAnimationFrame(raf); window.removeEventListener('resize', resize); document.removeEventListener('visibilitychange', vis); c.remove(); } };
+}
 function applyTheme(){
   const root = document.documentElement;
+  const ny = nyOn();
+  nyDecor(ny);
   let dark = S.theme.dark;
   if(dark===null || dark===undefined){
     dark = tg && tg.colorScheme ? tg.colorScheme==='dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -2652,6 +2719,7 @@ async function init(){
   if(!S.profile && params.get('demo')==='1') seedDemo();
   /* миграция старых уровней активности на новую шкалу */
   if(S.profile && !S.profile.actV2){ const remap = {low:'min', medium:'low', high:'medium'}; if(remap[S.profile.activity]) S.profile.activity = remap[S.profile.activity]; S.profile.actV2 = 1; save(); }
+  if(params.get('ny')==='1') S.theme.ny = true; // служебное: предпросмотр новогоднего оформления
   if(params.get('dark')==='1') S.theme.dark = true; // служебное: предпросмотр тёмной темы
   if(params.get('accent')) S.theme.accent = params.get('accent'); // служебное: предпросмотр акцента
   applyTheme();
@@ -3039,7 +3107,7 @@ function renderHome(){
 
   return `
     <div class="topbar">
-      <div class="topbar-date">${dateLine}</div>
+      <div><div class="topbar-date">${dateLine}</div>${nyOn()?`<div class="ny-count">🎄 ${nyCountText()}</div>`:''}</div>
       ${si.display>0?`<button class="topbar-streak pressable" data-act="openStreak"><div class="streak-main"><span class="streak-fire">🔥</span>${si.display}-й день подряд</div></button>`:''}
     </div>
     <div class="screen">
@@ -4763,6 +4831,7 @@ function renderSettingsTab(){
     body = `
       <div class="card">
         <div class="theme-toggle-row" data-act="toggleDark"><div>Тёмная тема</div><div class="switch ${isDark()?'on':''}"><div class="knob"></div></div></div>
+        <div class="theme-toggle-row" data-act="toggleNy"><div>Новогоднее оформление</div><div class="switch ${nyOn()?'on':''}"><div class="knob"></div></div></div>
         <div class="field-label">Цвет темы</div>
         <div class="accent-dots">
           <div class="accent-choice ${!['red','green','blue','mono'].includes(S.theme.accent)?'active':''}" data-act="setAccent" data-arg="orange"><div class="accent-dot a-orange"></div><div class="accent-name">Оригинальный</div></div>
@@ -4853,6 +4922,7 @@ ACTIONS.resetNorm = ()=>{
   S.profile.custom = { on:false };
   save(true); closeModal(); renderTab(); showToast('Норма считается по формуле');
 };
+ACTIONS.toggleNy = ()=>{ S.theme.ny = !nyOn(); save(); applyTheme(); renderTab(); };
 ACTIONS.toggleDark = ()=>{ S.theme.dark = !isDark(); save(); applyTheme(); renderTab(); };
 ACTIONS.setAccent = (arg)=>{ S.theme.accent = arg; save(); applyTheme(); renderTab(); };
 
